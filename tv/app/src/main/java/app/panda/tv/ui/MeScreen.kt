@@ -77,6 +77,8 @@ class MeScreen(ctx: Context, nav: Navigator, initialTab: String? = null) : Scree
 
     override val view: View get() = root
 
+    override fun focusEntry(): Boolean = if (tab == "history") histTabBtn.requestFocus() else favTabBtn.requestFocus()
+
     init {
         buildBar()
         posterGrid.adapter = favAdapter

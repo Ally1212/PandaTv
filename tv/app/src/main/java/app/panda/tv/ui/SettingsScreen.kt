@@ -32,9 +32,11 @@ import app.panda.tv.model.StateAction
 import app.panda.tv.model.TvFontSize
 import java.io.File
 
-class SettingsScreen(ctx: Context, nav: Navigator) : Screen(ctx, nav) {
+class SettingsScreen(ctx: Context, nav: Navigator, private val asTab: Boolean = false) : Screen(ctx, nav) {
     override val chromeFocusKey = "settings"
-    override val showTopBar = false
+    override val activeTab = chromeFocusKey.takeIf { asTab }
+    override val showTopBar = asTab
+    override fun focusEntry(): Boolean = firstRow.requestFocus()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var updateJob: Job? = null
@@ -49,7 +51,7 @@ class SettingsScreen(ctx: Context, nav: Navigator) : Screen(ctx, nav) {
     private val outer = FrameLayout(ctx).apply {
         clipChildren = false
         clipToPadding = false
-        setPadding(m.pageH, m.safeV + Theme.dp(ctx, 4), m.pageH, Theme.dp(ctx, 48))
+        setPadding(m.pageH, if (asTab) Theme.dp(ctx, 8) else m.safeV + Theme.dp(ctx, 4), m.pageH, Theme.dp(ctx, 48))
     }
     private val col = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -99,11 +101,17 @@ class SettingsScreen(ctx: Context, nav: Navigator) : Screen(ctx, nav) {
             setOnClickListener { nav.back() }
         }
         head.addView(backBtn)
-        col.addView(head)
+        if (!asTab) col.addView(head)
 
         col.addView(sectionLabel("线路与账号"))
         tvBoxValueTv = Theme.label(ctx, "管理", sp = 14f, color = Theme.BAMBOO_400, bold = true)
         firstRow = rowShell("线路与直播", trailing = tvBoxValueTv) { nav.openTvBoxConfig() }
+        if (asTab) firstRow.setOnKeyListener { _, code, event ->
+            if (event.action != KeyEvent.ACTION_DOWN || code != KeyEvent.KEYCODE_DPAD_UP) return@setOnKeyListener false
+            scroll.scrollTo(0, 0)
+            nav.focusTopBar()
+            true
+        }
         col.addView(firstRow)
         cloudValueTv = Theme.label(ctx, "未登录", sp = 14f, color = Theme.PAPER_70, bold = true)
         col.addView(rowShell("网盘账号", trailing = cloudValueTv) { nav.openCloudDrives() })
@@ -129,12 +137,6 @@ class SettingsScreen(ctx: Context, nav: Navigator) : Screen(ctx, nav) {
         }
         col.addView(liveRenderModeRow)
         col.addView(fontSizeRow(s.fontSize))
-        val launchSound = SwitchView(ctx, LaunchIntro.soundEnabled(ctx))
-        col.addView(rowShell("启动音效", trailing = launchSound) {
-            val enabled = !LaunchIntro.soundEnabled(ctx)
-            LaunchIntro.setSoundEnabled(ctx, enabled)
-            launchSound.setChecked(enabled)
-        })
 
         col.addView(sectionLabel(Copy.SettingsCopy.PLAYBACK))
 
@@ -214,7 +216,7 @@ class SettingsScreen(ctx: Context, nav: Navigator) : Screen(ctx, nav) {
         col.addView(rowShell(Copy.SettingsCopy.THIRD_PARTY_SOURCES, trailing = documentAction()) {
             nav.openAboutDocument(AboutDocument.SOURCES)
         })
-        firstRow.post { firstRow.requestFocus() }
+        if (!asTab) firstRow.post { firstRow.requestFocus() }
     }
 
     private fun documentAction() = Theme.label(ctx, Copy.SettingsCopy.VIEW_DOCUMENT, sp = 14f, color = Theme.PAPER_70)

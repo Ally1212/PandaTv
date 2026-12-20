@@ -38,9 +38,12 @@ class SearchScreen(
     nav: Navigator,
     saved: android.os.Bundle? = null,
     initialQuery: String? = null,
+    private val asTab: Boolean = false,
 ) : Screen(ctx, nav) {
     override val chromeFocusKey = "search"
-    override val showTopBar = false
+    override val activeTab = chromeFocusKey.takeIf { asTab }
+    override val showTopBar = asTab
+    override fun focusEntry(): Boolean = input.requestFocus()
 
     private val m = Theme.metrics(ctx)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -181,7 +184,7 @@ class SearchScreen(
                     filter = MediaType.fromWire(saved.getString("type")), position = saved.getInt("position", 0))
             }
         }
-        input.post {
+        if (!asTab) input.post {
             input.requestFocus()
             hideIme()
         }
@@ -231,11 +234,12 @@ class SearchScreen(
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(m.pageH, m.safeV + Theme.dp(ctx, 4), m.pageH, Theme.dp(ctx, 16))
+            setPadding(m.pageH, if (asTab) Theme.dp(ctx, 10) else m.safeV + Theme.dp(ctx, 4), m.pageH, Theme.dp(ctx, 16))
         }
-        bar.addView(Theme.pillButton(ctx, Copy.Action.BACK, icon = TvIcon.BACK, padH = 14, padV = 10, sp = 14f, quiet = true).apply {
+        if (!asTab) bar.addView(Theme.pillButton(ctx, Copy.Action.BACK, icon = TvIcon.BACK, padH = 14, padV = 10, sp = 14f, quiet = true).apply {
             setOnClickListener { nav.back() }
         })
+        if (asTab) clearInput.setOnKeyListener { _, code, event -> returnToTab(code, event) }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
                 val q = input.text.toString().trim()
@@ -247,6 +251,7 @@ class SearchScreen(
         }
         input.setOnKeyListener { _, keyCode, event ->
             when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> returnToTab(keyCode, event)
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         val query = input.text.toString().trim()
@@ -300,11 +305,17 @@ class SearchScreen(
             })
         }
         bar.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            leftMargin = Theme.dp(ctx, 16)
+            if (!asTab) leftMargin = Theme.dp(ctx, 16)
             rightMargin = Theme.dp(ctx, 12)
         })
         bar.addView(clearInput)
         headerWrap.addView(bar)
+    }
+
+    private fun returnToTab(code: Int, event: KeyEvent): Boolean {
+        if (!asTab || event.action != KeyEvent.ACTION_DOWN || code != KeyEvent.KEYCODE_DPAD_UP) return false
+        nav.focusTopBar()
+        return true
     }
 
     private fun hideIme() {
@@ -472,7 +483,7 @@ class SearchScreen(
         val keyboard = if (showPad) buildKeypad() else null
         keypad = keyboard
         if (keyboard != null) {
-            body.addView(keyboard, LinearLayout.LayoutParams((m.innerW * .405f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
+            body.addView(keyboard, LinearLayout.LayoutParams((m.innerW * .405f).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
             body.addView(Theme.hairline(ctx), LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 leftMargin = Theme.dp(ctx, 28)
                 rightMargin = Theme.dp(ctx, 28)
@@ -595,11 +606,11 @@ class SearchScreen(
                         input.setSelection(input.text.length)
                     }
                 }
-                line.addView(cell, LinearLayout.LayoutParams(0, Theme.dp(ctx, 47), 1f).apply {
+                line.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     if (column > 0) leftMargin = gap
                 })
             }
-            pad.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            pad.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 if (rowIndex > 0) topMargin = gap
             })
         }

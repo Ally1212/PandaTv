@@ -84,6 +84,11 @@ class LiveScreen(ctx: Context, nav: Navigator, restored: Bundle? = null) : Scree
     private val groupFocus = mutableMapOf<String?, String>()
     private val loading = Theme.label(ctx, Copy.Live.LOADING, 15f, Theme.PAPER_70)
     private val retry = Theme.pillButton(ctx, Copy.Action.RETRY).apply {
+        setOnKeyListener { _, code, event ->
+            if (code != KeyEvent.KEYCODE_DPAD_UP || event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            nav.focusTopBar()
+            true
+        }
         visibility = View.GONE
         setOnClickListener { load(nav.app.tvBox.liveStore.get().activeSource(), retry = true) }
     }
@@ -217,7 +222,7 @@ class LiveScreen(ctx: Context, nav: Navigator, restored: Bundle? = null) : Scree
         }
     }
 
-    fun focusGuide(): Boolean = if (retry.isShown) retry.requestFocus() else watch.requestFocus()
+    override fun focusEntry(): Boolean = if (retry.isShown) retry.requestFocus() else watch.requestFocus()
 
     private fun load(active: LiveSourceEntry?, retry: Boolean = false) {
         panel?.close()
@@ -245,7 +250,7 @@ class LiveScreen(ctx: Context, nav: Navigator, restored: Bundle? = null) : Scree
             if (loaded == null || loaded.channels.isEmpty()) {
                 loading.text = Copy.Live.SOURCE_UNAVAILABLE
                 this@LiveScreen.retry.visibility = View.VISIBLE
-                this@LiveScreen.retry.requestFocus()
+                if (retry && shown && !root.rootView.hasFocus()) this@LiveScreen.retry.requestFocus()
                 return@launch
             }
             source = nav.app.tvBox.liveStore.get().activeSource()
@@ -268,7 +273,7 @@ class LiveScreen(ctx: Context, nav: Navigator, restored: Bundle? = null) : Scree
             }
             showGroup(selectedGroup)
             content.visibility = View.VISIBLE
-            watch.post { if (shown && !content.hasFocus()) watch.requestFocus() }
+            if (retry) watch.post { if (shown && !root.rootView.hasFocus()) watch.requestFocus() }
         }
     }
 

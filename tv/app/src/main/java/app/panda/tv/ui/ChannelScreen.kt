@@ -169,7 +169,9 @@ class ChannelScreen(ctx: Context, nav: Navigator, val type: MediaType, restoredP
         scope.cancel()
     }
 
-    fun focusFilter(): Boolean {
+    override fun focusEntry(): Boolean = focusFilter()
+
+    private fun focusFilter(): Boolean {
         grid.stopScroll()
         setHeaderVisible(true)
         return filterBtn.requestFocus()

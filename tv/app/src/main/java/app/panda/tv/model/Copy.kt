@@ -13,13 +13,12 @@ object Copy {
     }
 
     object App {
-        const val NAME = "Panda"
+        const val NAME = "影视·首页版"
         const val VERSION = "版本 {v}"
     }
 
     object Nav {
         const val HOME = "首页"
-        const val CHANNELS = "频道"
         const val TV = "剧集"
         const val MOVIE = "电影"
         const val VARIETY = "综艺"
@@ -69,6 +68,7 @@ object Copy {
     }
 
     object Home {
+        const val FEATURED = "首页推荐"
         const val CONTINUE = "继续观看"
     }
 

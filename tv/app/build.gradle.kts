@@ -77,7 +77,7 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "app.panda.tv"
+        applicationId = "app.panda.tv.home"
         minSdk = 22
         targetSdk = 34
         versionCode = (tvVersion["versionCode"] as Number).toInt()

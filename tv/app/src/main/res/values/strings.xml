@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Panda</string>
-    <string name="hero_previous">上一部推荐</string>
-    <string name="hero_next">下一部推荐</string>
+    <string name="app_name">影视·首页版</string>
     <string name="update_checking">正在检查更新…</string>
     <string name="update_no_release">暂无公开的 TV 版本</string>
     <string name="update_current">已是最新版本</string>

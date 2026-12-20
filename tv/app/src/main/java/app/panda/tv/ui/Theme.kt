@@ -593,7 +593,7 @@ object Theme {
         }
     }
 
-    fun topTab(ctx: Context, label: String, dropdown: Boolean = false): TextView {
+    fun topTab(ctx: Context, label: String, onFocused: () -> Unit): TextView {
         val unit = unit(ctx)
         return object : TextView(ctx) {
             private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -603,13 +603,6 @@ object Theme {
 
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                if (dropdown) {
-                    mark.color = currentTextColor
-                    val x = width - paddingRight + 9 * unit
-                    val y = height / 2f
-                    canvas.drawLine(x - 3.5f * unit, y - unit, x, y + 2.5f * unit, mark)
-                    canvas.drawLine(x, y + 2.5f * unit, x + 3.5f * unit, y - unit, mark)
-                }
                 if (isSelected && !isFocused) {
                     mark.color = BAMBOO_400
                     val x = width / 2f
@@ -625,14 +618,15 @@ object Theme {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
-            setPadding(dp(ctx, 17), dp(ctx, 8), dp(ctx, if (dropdown) 32 else 17), dp(ctx, 8))
+            maxLines = 1
+            setPadding(dp(ctx, 6), dp(ctx, 8), dp(ctx, 6), dp(ctx, 8))
             background = focusBox(ctx, Color.TRANSPARENT, FILL_2, normalStroke = 0,
                 selectedBg = Color.TRANSPARENT, selectedStroke = 0, radiusDp = 999)
             setTextColor(ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
                 intArrayOf(PAPER_50, BAMBOO_400, PAPER_70),
             ))
-            focusScale(this)
+            focusScale(this) { focused -> if (focused) onFocused() }
         }
     }
 

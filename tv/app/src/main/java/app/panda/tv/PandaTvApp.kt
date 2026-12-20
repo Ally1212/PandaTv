@@ -36,7 +36,6 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 
 class PandaTvApp : Application() {
-    internal var firstLaunch = true
     lateinit var userStore: UserStore
         private set
     lateinit var userWriter: UserStateWriter

@@ -7,43 +7,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 
-class PandaLogoView(context: Context) : View(context) {
-    private val earPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.BAMBOO_400; style = Paint.Style.FILL }
-    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.PAPER_100; style = Paint.Style.FILL }
-    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.INK_900; style = Paint.Style.FILL }
-    private val rect = RectF()
-
-    override fun onDraw(canvas: Canvas) {
-        val s = minOf(width, height) / 64f
-        canvas.save()
-        canvas.translate((width - 64f * s) / 2f, (height - 64f * s) / 2f)
-        canvas.scale(s, s)
-
-        canvas.drawCircle(15.5f, 16.5f, 9.5f, earPaint)
-        canvas.drawCircle(48.5f, 16.5f, 9.5f, earPaint)
-        rect.set(7f, 13.5f, 57f, 58.5f)
-        canvas.drawOval(rect, headPaint)
-
-        canvas.save()
-        canvas.rotate(26f, 21.6f, 35.2f)
-        rect.set(21.6f - 6.1f, 35.2f - 8f, 21.6f + 6.1f, 35.2f + 8f)
-        canvas.drawOval(rect, inkPaint)
-        canvas.restore()
-
-        canvas.save()
-        canvas.rotate(-26f, 42.4f, 35.2f)
-        rect.set(42.4f - 6.1f, 35.2f - 8f, 42.4f + 6.1f, 35.2f + 8f)
-        canvas.drawOval(rect, inkPaint)
-        canvas.restore()
-
-        canvas.drawCircle(22.9f, 33.9f, 1.9f, headPaint)
-        canvas.drawCircle(41.1f, 33.9f, 1.9f, headPaint)
-        rect.set(32f - 3.4f, 45f - 2.3f, 32f + 3.4f, 45f + 2.3f)
-        canvas.drawOval(rect, inkPaint)
-        canvas.restore()
-    }
-}
-
 enum class TvIcon {
     SEARCH, HEART, HISTORY, SETTINGS, PLAY, PAUSE, NEXT, FORWARD, REWIND,
     EPISODES, LINE, SPEED, QUALITY, CHEVRON_LEFT, CHEVRON_RIGHT, ALERT, REFRESH, TRASH, BACK,

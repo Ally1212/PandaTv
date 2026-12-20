@@ -129,6 +129,7 @@ abstract class Screen(val ctx: Context, val nav: Navigator) {
     }
 
     protected open fun onRouteFocusRestored() {}
+    open fun focusEntry(): Boolean = view.requestFocus()
     open fun onShown() {}
     open fun onHidden() {}
     open fun onDestroy() {}

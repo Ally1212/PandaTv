@@ -2,8 +2,6 @@ package app.panda.tv.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.view.FocusFinder
 import android.view.Gravity
 import android.view.KeyEvent
@@ -15,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
-import app.panda.tv.R
 import app.panda.tv.model.Copy
 import app.panda.tv.model.HistoryEntry
 import app.panda.tv.model.HomeFeed
@@ -29,7 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -47,9 +43,13 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
     private val widePool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(1, 12) }
 
     private val homeList = Theme.homeVerticalList(ctx, container).apply {
-        setVerticalSpacing(Theme.dp(ctx, 16))
+        setVerticalSpacing(Theme.dp(ctx, 5))
         setPadding(0, 0, 0, Theme.dp(ctx, 44))
         setOnKeyInterceptListener { event ->
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP && selectedPosition == 0) {
+                nav.focusTopBar()
+                return@setOnKeyInterceptListener true
+            }
             val direction = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
                 KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
@@ -64,33 +64,21 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
             FocusFinder.getInstance().findNextFocus(holder.itemView as ViewGroup, focused, direction)?.requestFocus(direction)
             true
         }
-        setOnUnhandledKeyListener { event ->
-            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP && selectedPosition == 0) {
-                nav.focusTopBar()
-                true
-            } else false
-        }
     }
 
     private val homeAdapter = HomeAdapter()
     private var feed: HomeFeed? = null
     private var continuePairs: List<Pair<MediaItem, HistoryEntry>> = emptyList()
-    private var heroIndex = saved?.getInt("hero") ?: 0
-    private var heroId = saved?.getString("heroId")
     private var restoreShelf = saved?.getString("shelf")
     private var lastShelf: String? = null
 
     override fun saveRoute() = super.saveRoute().apply {
         putString("shelf", restoreShelf ?: if (visible) homeAdapter.keyAt(homeList.selectedPosition) else lastShelf)
-        putInt("hero", heroIndex)
-        putString("heroId", heroId)
     }
     private var loadJob: Job? = null
     private var continueJob: Job? = null
-    private var heroAutoJob: Job? = null
     private var visible = false
     private var destroyed = false
-    private var activeHeroHolder: HeroViewHolder? = null
 
     override val view: View get() = container
 
@@ -102,41 +90,19 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
     override fun onShown() {
         visible = true
         if (feed != null) refreshContinue()
-        startHeroAutoCycle()
     }
 
     override fun onHidden() {
         if (visible) lastShelf = homeAdapter.keyAt(homeList.selectedPosition) ?: lastShelf
         visible = false
-        heroAutoJob?.cancel()
         continueJob?.cancel()
     }
 
     override fun onDestroy() {
         destroyed = true
         visible = false
-        heroAutoJob?.cancel()
         loadJob?.cancel()
         scope.cancel()
-    }
-
-    private fun startHeroAutoCycle() {
-        heroAutoJob?.cancel()
-        heroAutoJob = scope.launch {
-            while (!destroyed && visible) {
-                delay(7_500L)
-                val holder = activeHeroHolder
-                val heroItems = feed?.hero ?: emptyList()
-                if (visible && holder != null && holder.itemView.isAttachedToWindow &&
-                    holder.itemView.hasWindowFocus() && !holder.itemView.hasFocus() && homeList.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
-                    TvMotion.enabled(ctx) &&
-                    heroItems.size > 1
-                ) {
-                    heroIndex = (heroIndex + 1) % heroItems.size
-                    holder.renderCurrent(animate = true)
-                }
-            }
-        }
     }
 
     private fun load() {
@@ -159,7 +125,7 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
             } catch (t: Throwable) {
                 if (!destroyed && feed == null) {
                     container.removeAllViews()
-                    val errBox = Theme.emptyOrErrorBox(ctx, Copy.errorText(t), Copy.Action.RETRY, focusRetry = true) { load() }
+                    val errBox = Theme.emptyOrErrorBox(ctx, Copy.errorText(t), Copy.Action.RETRY) { load() }
                     container.addView(errBox)
                 }
             }
@@ -217,30 +183,19 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
     }
 
     private fun showFeed() {
-        val firstMount = homeList.parent == null
-        if (firstMount) {
+        if (homeList.parent == null) {
             container.removeAllViews()
             container.addView(homeList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         syncBlocks()
-        if (firstMount && savedInitialFocusAbsent() && container.findFocus() == null) {
-            homeList.post {
-                if (!container.isShown || !savedInitialFocusAbsent() || homeList.selectedPosition > 0 ||
-                    homeList.scrollState != RecyclerView.SCROLL_STATE_IDLE) return@post
-                val target = activeHeroHolder?.primaryButton ?: homeList
-                target.requestFocus()
-            }
-        }
     }
-
-    private fun savedInitialFocusAbsent() = pendingFocus == null && restoreShelf == null && lastShelf == null
 
     private fun syncBlocks() {
         val current = feed ?: return
         val next = ArrayList<HomeBlock>()
-        if (current.hero.isNotEmpty()) {
-            next.add(HomeBlock.Hero(current.hero))
-        }
+        val featured = current.hero.distinctBy { it.id }
+        if (featured.isNotEmpty()) next.add(HomeBlock.Featured(featured))
+        val featuredIds = featured.mapTo(HashSet()) { it.id }
         for (s in current.shelves) {
             when (s) {
                 is Shelf.ContinueShelf -> if (continuePairs.isNotEmpty()) {
@@ -250,7 +205,7 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
                     next.add(HomeBlock.Continue(continuePairs, sig))
                 }
                 is Shelf.RowShelf -> if (s.items.isNotEmpty()) {
-                    next.add(HomeBlock.Row(s))
+                    next.add(HomeBlock.Row(s.copy(items = s.items.sortedBy { it.id in featuredIds })))
                 }
                 is Shelf.RankShelf -> if (s.boards.isNotEmpty()) {
                     next.add(HomeBlock.Rank(s.boards))
@@ -273,10 +228,10 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
         val viewType: Int
         fun sameContent(other: HomeBlock): Boolean
 
-        data class Hero(val items: List<MediaItem>) : HomeBlock {
-            override val key: String = "hero"
-            override val viewType: Int = TYPE_HERO
-            override fun sameContent(other: HomeBlock): Boolean = other is Hero && other.items == items
+        data class Featured(val items: List<MediaItem>) : HomeBlock {
+            override val key: String = "featured"
+            override val viewType: Int = TYPE_SHELF_WIDE
+            override fun sameContent(other: HomeBlock): Boolean = other is Featured && other.items == items
         }
 
         data class Continue(val pairs: List<Pair<MediaItem, HistoryEntry>>, val sig: String) : HomeBlock {
@@ -328,7 +283,6 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             return when (viewType) {
-                TYPE_HERO -> HeroViewHolder()
                 TYPE_SHELF_WIDE -> ShelfViewHolder(wide = true)
                 TYPE_SHELF_POSTER -> ShelfViewHolder(wide = false)
                 else -> RankViewHolder()
@@ -345,240 +299,11 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
 
         private fun bindBlock(holder: RecyclerView.ViewHolder, block: HomeBlock) {
             when {
-                holder is HeroViewHolder && block is HomeBlock.Hero -> holder.bind(block.items)
+                holder is ShelfViewHolder && block is HomeBlock.Featured -> holder.bindFeatured(block.items)
                 holder is ShelfViewHolder && block is HomeBlock.Continue -> holder.bindContinue(block.pairs)
                 holder is ShelfViewHolder && block is HomeBlock.Row -> holder.bindShelf(block.shelf)
                 holder is RankViewHolder && block is HomeBlock.Rank -> holder.bind(block.boards)
             }
-        }
-
-        override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
-            if (holder is HeroViewHolder) activeHeroHolder = holder
-        }
-
-        override fun onViewDetachedFromWindow(holder: RecyclerView.ViewHolder) {
-            if (holder === activeHeroHolder) activeHeroHolder = null
-        }
-    }
-
-    private inner class HeroViewHolder : RecyclerView.ViewHolder(buildHeroOuter()) {
-        private val outer = itemView as HeroWrapperView
-        private val card = FrameLayout(ctx)
-        private val artWidth = (m.screenW * 0.75f).toInt()
-        private val previousArt = FixedSizeImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        private val backdrop = FixedSizeImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        private val categoryTv = Theme.label(ctx, sp = 13f, color = Theme.BAMBOO_300, bold = true)
-        private val titleTv = Theme.label(ctx, sp = 35f, color = Theme.PAPER_50, bold = true)
-        private val scoreTv = Theme.label(ctx, sp = 13.5f, color = Theme.AMBER_400, bold = true)
-        private val metaTv = Theme.label(ctx, sp = 13.5f, color = Theme.PAPER_70, maxLines = 1)
-        private val synTv = Theme.label(ctx, sp = 13f, color = Theme.PAPER_70, maxLines = 2).apply {
-            setLineSpacing(Theme.dp(ctx, 3).toFloat(), 1f)
-        }
-        val primaryButton = Theme.pillButton(ctx, Copy.Action.PLAY, primary = true, icon = TvIcon.PLAY, padH = 20, padV = 9, sp = 14f)
-        private val detailBtn = Theme.pillButton(ctx, Copy.Action.DETAIL, padH = 18, padV = 9, sp = 14f)
-        private val prevBtn = Theme.pillButton(ctx, "", icon = TvIcon.CHEVRON_LEFT, padH = 11, padV = 9).apply {
-            contentDescription = ctx.getString(R.string.hero_previous)
-        }
-        private val nextBtn = Theme.pillButton(ctx, "", icon = TvIcon.CHEVRON_RIGHT, padH = 11, padV = 9).apply {
-            contentDescription = ctx.getString(R.string.hero_next)
-        }
-        private val counterTv = Theme.label(ctx, sp = 12.5f, color = Theme.PAPER_100, bold = true)
-        private var currentItems: List<MediaItem> = emptyList()
-
-        init {
-            val h = Theme.dp(ctx, if (Theme.fontScale(ctx) > 1.2f) 302 else 270)
-            outer.primaryFocusTarget = primaryButton
-            card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
-            card.setBackgroundColor(Theme.INK_950)
-            for (layer in listOf(previousArt, backdrop)) {
-                card.addView(layer, FrameLayout.LayoutParams(artWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
-            }
-
-            val sideScrim = View(ctx).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(Theme.INK_950, Theme.INK_950, 0xB00E0D0B.toInt(), 0x120E0D0B, Color.TRANSPARENT),
-                )
-            }
-            val bottomScrim = View(ctx).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.BOTTOM_TOP,
-                    intArrayOf(Theme.INK_950, 0x810E0D0B.toInt(), Color.TRANSPARENT),
-                )
-            }
-            card.addView(sideScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            card.addView(View(ctx).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Theme.INK_950, Color.TRANSPARENT))
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(ctx, 48)))
-            card.addView(bottomScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (h * 0.48f).toInt(), Gravity.BOTTOM))
-
-            val maxTextW = (m.innerW * 0.58f).toInt()
-            val col = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.BOTTOM
-                clipChildren = false
-                clipToPadding = false
-                setPadding(m.pageH, 0, m.pageH, Theme.dp(ctx, 22))
-            }
-            col.addView(categoryTv, LinearLayout.LayoutParams(maxTextW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Theme.dp(ctx, 7)
-            })
-            col.addView(titleTv, LinearLayout.LayoutParams(maxTextW, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-            val metaRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(maxTextW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Theme.dp(ctx, 7)
-                }
-            }
-            scoreTv.apply {
-                setPadding(Theme.dp(ctx, 7), Theme.dp(ctx, 2), Theme.dp(ctx, 7), Theme.dp(ctx, 2))
-                background = Theme.box(0x33F4BD62, 0, radiusDp = 6, ctx = ctx)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = Theme.dp(ctx, 10)
-                }
-            }
-            metaRow.addView(scoreTv)
-            metaRow.addView(metaTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            col.addView(metaRow)
-
-            synTv.layoutParams = LinearLayout.LayoutParams((m.innerW * 0.54f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Theme.dp(ctx, 8)
-            }
-            col.addView(synTv)
-
-            val btnRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                clipChildren = false
-                clipToPadding = false
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Theme.dp(ctx, 18)
-                }
-            }
-            primaryButton.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = Theme.dp(ctx, 12)
-            }
-            detailBtn.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = Theme.dp(ctx, 10)
-            }
-            prevBtn.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = Theme.dp(ctx, 8)
-            }
-
-            val topEscape = View.OnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (homeList.selectedPosition != 0 || outer.top < -Theme.dp(ctx, 4)) {
-                        homeList.setSelectedPositionSmooth(0)
-                    } else {
-                        nav.focusTopBar()
-                    }
-                    true
-                } else false
-            }
-            primaryButton.setOnKeyListener(topEscape)
-            detailBtn.setOnKeyListener(topEscape)
-            prevBtn.setOnKeyListener(topEscape)
-            nextBtn.setOnKeyListener(topEscape)
-
-            btnRow.addView(primaryButton)
-            btnRow.addView(detailBtn)
-            col.addView(btnRow)
-            card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            val carousel = LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                clipChildren = false
-                addView(prevBtn)
-                addView(counterTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = Theme.dp(ctx, 8)
-                })
-                addView(nextBtn)
-            }
-            card.addView(carousel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-                bottomMargin = Theme.dp(ctx, 23)
-                rightMargin = m.pageH
-            })
-            outer.addView(card)
-
-            prevBtn.setOnClickListener {
-                if (currentItems.isEmpty()) return@setOnClickListener
-                heroIndex = (heroIndex - 1 + currentItems.size) % currentItems.size
-                renderCurrent(animate = true)
-            }
-            nextBtn.setOnClickListener {
-                if (currentItems.isEmpty()) return@setOnClickListener
-                heroIndex = (heroIndex + 1) % currentItems.size
-                renderCurrent(animate = true)
-            }
-        }
-
-        fun bind(items: List<MediaItem>) {
-            val changed = items != currentItems
-            currentItems = items
-            if (items.isEmpty()) return
-            heroIndex = if (heroId == null) heroIndex.coerceIn(items.indices)
-                else items.indexOfFirst { it.id == heroId }.coerceAtLeast(0)
-            val multiVis = if (items.size > 1) View.VISIBLE else View.GONE
-            prevBtn.visibility = multiVis
-            nextBtn.visibility = multiVis
-            counterTv.visibility = multiVis
-            if (changed || titleTv.text.isEmpty()) {
-                renderCurrent(animate = false)
-            }
-        }
-
-        fun renderCurrent(animate: Boolean) {
-            if (currentItems.isEmpty()) return
-            val item = currentItems[heroIndex.coerceIn(0, currentItems.lastIndex)]
-            heroId = item.id
-            if (animate && TvMotion.enabled(ctx) && backdrop.drawable != null) {
-                previousArt.animate().cancel()
-                previousArt.setImageDrawable(backdrop.drawable.constantState?.newDrawable(ctx.resources)?.mutate())
-                previousArt.alpha = 1f
-                previousArt.animate().alpha(0f).setDuration(220L).setInterpolator(Theme.decelerate)
-                    .withEndAction { previousArt.setImageDrawable(null) }.start()
-            }
-            nav.app.images.loadBackdrop(backdrop, item, artWidth, card.layoutParams.height)
-            categoryTv.text = "${Copy.Nav.of(item.type)}精选"
-            titleTv.text = item.title
-            val s = Rules.scoreText(item)
-            scoreTv.visibility = if (s != null) View.VISIBLE else View.GONE
-            scoreTv.text = s ?: ""
-            metaTv.text = Rules.metaParts(item, region = true).joinToString("  ·  ")
-            val hasSyn = !item.synopsis.isNullOrEmpty() && Theme.fontScale(ctx) <= 1.2f
-            synTv.visibility = if (hasSyn) View.VISIBLE else View.GONE
-            synTv.text = item.synopsis ?: ""
-            counterTv.text = "${heroIndex + 1} / ${currentItems.size}"
-            primaryButton.setOnClickListener {
-                nav.openPlayer(item.id)
-            }
-            detailBtn.setOnClickListener { nav.openDetail(item.id) }
-            if (animate && TvMotion.enabled(ctx)) {
-                titleTv.animate().cancel()
-                titleTv.alpha = 0.35f
-                titleTv.animate().alpha(1f).setDuration(140L).setInterpolator(Theme.decelerate).start()
-            }
-        }
-    }
-
-    private fun buildHeroOuter(): HeroWrapperView {
-        return HeroWrapperView(ctx).apply {
-            clipChildren = false
-            clipToPadding = false
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-    }
-
-    private class HeroWrapperView(context: Context) : FrameLayout(context) {
-        var primaryFocusTarget: View? = null
-
-        override fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: Rect?): Boolean {
-            val target = primaryFocusTarget
-            if (target != null && target.visibility == View.VISIBLE && target.isFocusable) {
-                if (target.requestFocus(direction, previouslyFocusedRect)) return true
-            }
-            return super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
         }
     }
 
@@ -592,7 +317,7 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
     ) {
         private val root = itemView as LinearLayout
         private val moreBtn = Theme.pillButton(ctx, Copy.Action.MORE, padH = 10, padV = 5, sp = 13f, quiet = true)
-        private val head = Theme.sectionHeader(ctx, "", m.pageH, Theme.dp(ctx, 6), moreBtn)
+        private val head = Theme.sectionHeader(ctx, "", m.pageH, Theme.dp(ctx, 2), moreBtn)
         private val titleTv = head.getChildAt(1) as TextView
         private val rowGrid = Theme.horizontalGrid(ctx, root).apply {
             setItemSpacing(if (wide) m.wideGapH else m.gridGapH)
@@ -619,6 +344,14 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
             moreBtn.setOnClickListener { nav.openChannel(shelf.moreType) }
             cardsAdapter.setItems(shelf.items, emptyMap())
             val index = shelf.items.indexOfFirst { it.id == pendingFocus }
+            if (index >= 0) rowGrid.selectedPosition = index
+        }
+
+        fun bindFeatured(items: List<MediaItem>) {
+            titleTv.text = Copy.Home.FEATURED
+            moreBtn.visibility = View.GONE
+            cardsAdapter.setItems(items, emptyMap())
+            val index = items.indexOfFirst { it.id == pendingFocus }
             if (index >= 0) rowGrid.selectedPosition = index
         }
 
@@ -773,7 +506,6 @@ class HomeScreen(ctx: Context, nav: Navigator, saved: android.os.Bundle? = null)
     }
 
     companion object {
-        private const val TYPE_HERO = 0
         private const val TYPE_SHELF_WIDE = 1
         private const val TYPE_SHELF_POSTER = 2
         private const val TYPE_RANK = 3

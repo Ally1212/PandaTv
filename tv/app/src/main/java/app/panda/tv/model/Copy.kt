@@ -13,7 +13,7 @@ object Copy {
     }
 
     object App {
-        const val NAME = "影视·首页版"
+        const val NAME = "影视"
         const val VERSION = "版本 {v}"
     }
 
